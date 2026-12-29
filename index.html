@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>종합가족오락관</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Jua,'Malgun Gothic',sans-serif;background:#ffd93d repeating-conic-gradient(from 0deg at 50% 40%,#ffd93d 0 8deg,#ffcb2b 8deg 16deg);color:#1b1b1b;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+h1,h2,.big{font-family:'Black Han Sans',Jua,sans-serif;font-weight:400;color:#fff;-webkit-text-stroke:.14em #1b1b1b;paint-order:stroke fill}
+h1{font-size:min(11vw,17vh);text-align:center;line-height:1.2}
+h2{font-size:6vh;text-align:center}
+main{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:2vh 2vw}
+button,input{font:inherit;font-size:3.2vh;border:.4vh solid #1b1b1b;border-radius:1.6vh;padding:1vh 2.2vh;background:#fff}
+button{cursor:pointer;box-shadow:0 .6vh 0 #1b1b1b}
+button:active{transform:translateY(.4vh);box-shadow:none}
+button:focus-visible,input:focus-visible{outline:.6vh solid #1565ff}
+.row{display:flex;flex-wrap:wrap;gap:1.5vh;justify-content:center;align-items:center}
+.toc{display:grid;grid-template-columns:1fr 1fr;gap:1.6vh 2vw;width:min(94vw,150vh)}
+.toc button{font-size:4vh;text-align:left;padding:1.2vh 3vh}
+button:disabled{opacity:.5;cursor:default}
+.a{background:#ff6b6b}.b{background:#4dabf7}.c{background:#69db7c}
+label{font-size:3.2vh;display:flex;gap:1.5vh;align-items:center}select{font:inherit;font-size:3.2vh}
+.cols{display:flex;gap:2vw;width:90%;flex:1;min-height:0}
+.col{flex:1;background:#fff;border:.5vh solid #1b1b1b;border-radius:2vh;padding:1.5vh;display:flex;flex-direction:column;gap:1vh;align-items:center;overflow:auto}
+.col.a{background:#ffc9c9}.col.b{background:#c5e3ff}.col.c{background:#c3fac8}
+canvas{max-width:92vw;height:52vh;object-fit:contain;background:#1b1b1b;border:.6vh solid #fff;border-radius:2vh}
+.answer{font-size:7vh;min-height:9vh}
+.stage{position:relative;height:44vh;aspect-ratio:16/9;max-width:92vw;background:#000;border:.6vh solid #fff;border-radius:2vh;overflow:hidden}
+.stage iframe{width:100%;height:100%;border:0}
+.cover{position:absolute;inset:0;background:#6c2bd9;display:flex;align-items:center;justify-content:center;font-size:18vh}
+footer{display:flex;justify-content:center;gap:4vw;background:#1b1b1b;padding:1.2vh;color:#fff}
+.words{display:flex;flex-wrap:wrap;justify-content:center;gap:1.5vh 4vh;max-width:92vw}
+.word{display:flex;gap:.6vh}
+.word button{width:8vh;height:9vh;padding:0;font-size:5vh}
+.word button.open{background:#b2f2bb}
+.stage.small{height:24vh}
+.team{display:flex;align-items:center;gap:1.2vh;font-size:4vh}
+.team b{font-size:6vh;min-width:3ch;text-align:center}
+</style>
+</head>
+<body>
+<footer id="score"></footer>
+<main id="app"></main>
+<script src="data.js"></script>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const app = document.getElementById('app');
+const save = () => localStorage.setItem('orakgwan', JSON.stringify(S));
+const S = Object.assign({people: [], score: {A: 0, B: 0, C: 0}, names: ['A팀', 'B팀', 'C팀'], count: 2, seconds: 90, passes: 2, photo: 0, ballad: 0, dictation: 0},
+  JSON.parse(localStorage.getItem('orakgwan') || '{}'));
+S.score.C ??= 0;
+let player, timer, countdown, photos = PHOTOS, keys = null;
+const teamKeys = () => ['A', 'B', 'C'].slice(0, S.count);
+const teamName = k => S.names['ABC'.indexOf(k)];
+const nextTeam = k => teamKeys()[(teamKeys().indexOf(k) + 1) % S.count];
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+const btn = (label, onclick, cls = '') => el('button', {textContent: label, onclick, className: cls});
+
+function show(...nodes) {
+  clearTimeout(timer); clearTimeout(countdown);
+  if (player) { player.destroy(); player = null; }
+  keys = null;
+  app.replaceChildren(...nodes);
+}
+
+function scoreboard() {
+  document.getElementById('score').replaceChildren(...teamKeys().map(t =>
+    el('div', {className: 'team'},
+      btn('−', () => { S.score[t]--; save(); scoreboard(); }),
+      el('span', {textContent: teamName(t)}), el('b', {textContent: S.score[t]}),
+      btn('+1', () => { S.score[t]++; save(); scoreboard(); }, t.toLowerCase()))));
+}
+
+// 목차 순서. 게임을 만들면 함수만 넣어주면 눌린다 (null = 준비 중)
+const games = () => [
+  ['🖼️ 사진 퀴즈', photoGame], ['🎤 발라드 맞추기', balladGame], ['📝 가사 받아쓰기', dictationGame], ['📣 이구동성', () => togetherGame()],
+  ['💃 댄스곡 맞추고 춤추기', null], ['🎬 영화·드라마 장면', null], ['🎭 영화 몸으로 설명', null], ['🙆 몸으로 말해요', null],
+  ['🧑 인물 퀴즈 릴레이', null], ['🔤 단어 릴레이', null]
+];
+
+function home() {
+  const list = games();
+  show(el('h1', {textContent: '종합가족오락관', style: 'font-size:min(8vw,11vh)'}),
+    el('div', {className: 'toc'}, ...list.map(([name, run], i) => {
+      const b = btn(`${i + 1}. ${name}${run ? '' : ' (준비 중)'}`, run);
+      b.disabled = !run;
+      return b;
+    })),
+    el('div', {className: 'row'}, btn('👥 팀 짜기', teams), btn('⚙️ 설정', settings), btn('점수·진행 처음으로', () => {
+      if (!confirm('점수와 문제 진행을 0으로 돌릴까요? (이름은 남습니다)')) return;
+      Object.assign(S, {score: {A: 0, B: 0, C: 0}, photo: 0, ballad: 0, dictation: 0}); save(); scoreboard();
+    })));
+  // 숫자 키로 바로 선택 (10번은 0)
+  keys = Object.fromEntries(list.flatMap(([, run], i) => run ? [[String((i + 1) % 10), run]] : []));
+}
+
+function teams() {
+  const input = el('input', {placeholder: '이름 입력 후 엔터', ariaLabel: '이름'});
+  input.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
+    S.people.push({name: input.value.trim(), team: ''}); save(); teams();
+  };
+  S.people.forEach(p => { if (p.team && !teamKeys().includes(p.team)) p.team = ''; });
+  const cycle = ['', ...teamKeys()];
+  const col = (team, title) => {
+    const list = S.people.filter(p => p.team === team);
+    return el('div', {className: 'col ' + team.toLowerCase()}, el('div', {textContent: `${title} (${list.length}명)`, style: 'font-size:4vh'}),
+      el('div', {className: 'row'}, ...list.map(p => btn(p.name, () => {
+        p.team = cycle[(cycle.indexOf(p.team) + 1) % cycle.length]; save(); teams();
+      }))));
+  };
+  show(el('h2', {textContent: '팀 짜기'}),
+    el('div', {textContent: '이름을 누를 때마다 대기 → ' + teamKeys().map(teamName).join(' → '), style: 'font-size:3vh'}), input,
+    el('div', {className: 'cols'}, col('', '대기'), ...teamKeys().map(k => col(k, teamName(k)))),
+    el('div', {className: 'row'}, btn('← 목차', home),
+      btn('랜덤 배정', () => {
+        const order = S.people.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]);
+        order.forEach(([, p], i) => p.team = teamKeys()[i % S.count]); save(); teams();
+      }),
+      btn('마지막 이름 지우기', () => { S.people.pop(); save(); teams(); })));
+  input.focus();
+}
+
+// img/내사진/ 에 넣은 파일은 파일 이름이 정답이 된다
+async function extraPhotos() {
+  try {
+    const html = await (await fetch('img/내사진/')).text();
+    return [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a')]
+      .map(a => a.getAttribute('href')).filter(h => /\.(jpe?g|png|webp|gif)$/i.test(h))
+      .map(h => ({a: decodeURIComponent(h).replace(/\.\w+$/, ''), src: 'img/내사진/' + h, x: .5, y: .4, f: .5}));
+  } catch { return []; }
+}
+
+const MODES = ['확대', '모자이크', '눈만 보기'];
+function drawPhoto(canvas, img, p, mode, level) {
+  const W = img.naturalWidth, H = img.naturalHeight, ctx = canvas.getContext('2d');
+  let [sx, sy, sw, sh] = [0, 0, W, H];
+  const face = p.f * W, done = level >= (mode === 2 ? 3 : 5);
+  if (!done && mode !== 1) {
+    sw = Math.min(W, face * (mode === 0 ? [.35, .6, .9, 1.4, 2.2][level] : [1.1, 1.25, 1.5][level]));
+    sh = Math.min(H, mode === 0 ? sw : face * [.3, .55, .9][level]);
+    sx = Math.max(0, Math.min(W - sw, p.x * W - sw / 2));
+    sy = Math.max(0, Math.min(H - sh, p.y * H - sh / 2));
+  }
+  const k = 900 / Math.max(sw, sh);
+  canvas.width = sw * k; canvas.height = sh * k;
+  if (!done && mode === 1) {
+    const tiny = el('canvas', {width: [9, 14, 20, 30, 48][level]});
+    tiny.height = Math.round(tiny.width * H / W);
+    tiny.getContext('2d').drawImage(img, 0, 0, tiny.width, tiny.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tiny, 0, 0, canvas.width, canvas.height);
+  } else ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+}
+
+function photoGame() {
+  const i = S.photo = Math.max(0, Math.min(S.photo, photos.length - 1));
+  const p = photos[i], mode = i % 3, max = mode === 2 ? 3 : 5;
+  let level = 0;
+  const canvas = el('canvas', {ariaLabel: '문제 사진'});
+  const answer = el('div', {className: 'big answer'});
+  const img = new Image();
+  const draw = () => drawPhoto(canvas, img, p, mode, level);
+  img.onload = draw;
+  img.onerror = () => answer.textContent = '사진을 못 읽었어요';
+  img.src = p.src;
+  const hint = () => { if (img.naturalWidth && level < max - 1) { level++; draw(); } };
+  const reveal = () => { if (!img.naturalWidth) return; level = max; draw(); answer.textContent = p.a; };
+  const go = d => { S.photo = i + d; save(); photoGame(); };
+  show(el('h2', {textContent: `사진 퀴즈 ${i + 1}/${photos.length} · ${MODES[mode]}`}), canvas, answer,
+    el('div', {className: 'row'}, btn('← 목차', home), btn('이전', () => go(-1)), btn('힌트 (H)', hint),
+      btn('정답 (A)', reveal), btn('다음 (→)', () => go(1))));
+  keys = {h: hint, a: reveal, ArrowRight: () => go(1), ArrowLeft: () => go(-1)};
+}
+
+function balladGame() {
+  const i = S.ballad = Math.max(0, Math.min(S.ballad, BALLADS.length - 1));
+  const s = BALLADS[i];
+  const box = el('div'), cover = el('div', {className: 'cover', textContent: '🎵'});
+  const answer = el('div', {className: 'big answer'});
+  const status = el('div', {textContent: '불러오는 중…', style: 'font-size:3vh'});
+  let stopAfter = 0, ready = false;
+  // 광고나 버퍼링 시간은 빼고, 실제 재생이 시작된 뒤부터 잰다
+  const play = sec => {
+    if (!ready) return;
+    clearTimeout(timer); stopAfter = sec;
+    player.seekTo(s.start, true); player.playVideo();
+    if (player.getPlayerState() === 1 && sec) timer = setTimeout(() => player.pauseVideo(), sec * 1000);
+  };
+  const stop = () => { clearTimeout(timer); if (ready) player.pauseVideo(); };
+  const reveal = () => { cover.style.display = 'none'; answer.textContent = `${s.singer} - ${s.title}`; };
+  const go = d => { S.ballad = i + d; save(); balladGame(); };
+  show(el('h2', {textContent: `발라드 맞추기 ${i + 1}/${BALLADS.length}`}),
+    el('div', {className: 'stage'}, box, cover), answer, status,
+    el('div', {className: 'row'}, ...[1, 3, 7].map(n => btn(`${n}초`, () => play(n))),
+      btn('계속 재생', () => play(0)), btn('정지', stop), btn('정답 (A)', reveal)),
+    el('div', {className: 'row'}, btn('← 목차', home), btn('이전', () => go(-1)), btn('다음 (→)', () => go(1))));
+  keys = {a: reveal, ArrowRight: () => go(1), ArrowLeft: () => go(-1), 1: () => play(1), 3: () => play(3), 7: () => play(7)};
+  if (!window.YT || !YT.Player) { status.textContent = '유튜브에 연결 못 함: 인터넷 확인 후 새로고침'; return; }
+  player = new YT.Player(box, {
+    videoId: s.id,
+    playerVars: {controls: 0, disablekb: 1, rel: 0, start: s.start},
+    events: {
+      onReady: () => { ready = true; status.textContent = '준비 완료'; },
+      onError: e => status.textContent = `이 영상은 재생이 안 돼요 (오류 ${e.data}). data.js의 id를 바꿔주세요`,
+      onStateChange: e => {
+        if (e.data === 1 && stopAfter) { clearTimeout(timer); timer = setTimeout(() => player.pauseVideo(), stopAfter * 1000); }
+      }
+    }
+  });
+}
+
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const letters = text => [...text.replace(/[^0-9a-z가-힣]/gi, '')];
+const initial = c => c >= '가' && c <= '힣' ? CHO[Math.floor((c.charCodeAt(0) - 0xAC00) / 588)] : c;
+
+// 놀라운 토요일 식 받아쓰기: 구간을 듣고 두 팀이 번갈아 도전
+function dictationGame() {
+  const i = S.dictation = Math.max(0, Math.min(S.dictation, DICTATION.length - 1));
+  const q = DICTATION[i], answer = letters(q.answer), opened = new Set();
+  let turn = 'A', cho = false, replays = 3, heard = false, rate = 1, typed = [], ready = false;
+  const box = el('div'), cover = el('div', {className: 'cover', textContent: '🎧'});
+  const status = el('div', {textContent: '불러오는 중…', style: 'font-size:3vh'});
+  const title = el('div', {style: 'font-size:4vh'}), words = el('div', {className: 'words'});
+  const input = el('input', {placeholder: '팀이 말한 가사 입력 후 엔터', ariaLabel: '팀 답', style: 'width:60vw'});
+
+  const draw = () => {
+    let n = 0;
+    words.replaceChildren(...q.answer.split(/\s+/).map(w => el('div', {className: 'word'}, ...letters(w).map(() => {
+      const k = n++;
+      const b = btn(opened.has(k) ? answer[k] : typed[k] || (cho ? initial(answer[k]) : ''),
+        () => { opened.add(k); draw(); }, opened.has(k) ? 'open' : '');
+      b.ariaLabel = `${k + 1}번째 칸 ${b.textContent || '빈칸'}`;
+      return b;
+    }))));
+    title.textContent = `${teamName(turn)} 차례 · 다시 듣기 ${replays}번 남음`;
+  };
+  const play = r => {
+    if (!ready) return;
+    if (heard) { if (!replays) { status.textContent = '다시 듣기를 다 썼어요'; return; } replays--; }
+    heard = true; rate = r; clearTimeout(timer);
+    player.setPlaybackRate(r); player.seekTo(q.start, true); player.playVideo(); draw();
+  };
+  const grade = () => {
+    typed = letters(input.value);
+    const ok = typed.join('').toLowerCase() === answer.join('').toLowerCase();
+    draw();
+    status.textContent = ok ? `⭕ ${teamName(turn)} 정답! 아래 점수판에서 +1` : `❌ 땡! ${teamName(nextTeam(turn))}에게 기회`;
+    if (!ok) { turn = nextTeam(turn); draw(); }
+  };
+  input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) grade(); };
+  const reveal = () => {
+    answer.forEach((_, k) => opened.add(k)); draw();
+    cover.style.display = 'none'; status.textContent = `${q.singer} - ${q.title}`;
+  };
+  const go = d => { S.dictation = i + d; save(); dictationGame(); };
+
+  show(el('h2', {textContent: `가사 받아쓰기 ${i + 1}/${DICTATION.length}`}), title,
+    el('div', {className: 'stage small'}, box, cover), words, input, status,
+    el('div', {className: 'row'}, btn('듣기', () => play(1)), btn('느리게 0.75', () => play(.75)), btn('아주 느리게 0.5', () => play(.5)),
+      btn('초성 힌트', () => { cho = true; draw(); }), btn('채점', grade), btn('정답 공개', reveal)),
+    el('div', {className: 'row'}, btn('← 목차', home), btn('이전', () => go(-1)), btn('다음', () => go(1)),
+      el('span', {textContent: '칸을 누르면 그 글자 공개', style: 'font-size:2.4vh'})));
+  draw();
+  if (!window.YT || !YT.Player) { status.textContent = '유튜브에 연결 못 함: 인터넷 확인 후 새로고침'; return; }
+  player = new YT.Player(box, {
+    videoId: q.id,
+    playerVars: {controls: 0, disablekb: 1, rel: 0, start: q.start},
+    events: {
+      onReady: () => { ready = true; status.textContent = '준비 완료'; },
+      onError: e => status.textContent = `이 영상은 재생이 안 돼요 (오류 ${e.data}). data.js의 id를 바꿔주세요`,
+      onStateChange: e => {
+        if (e.data !== 1) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => player.pauseVideo(), Math.max(0, q.end - player.getCurrentTime()) / rate * 1000);
+      }
+    }
+  });
+}
+
+function settings() {
+  const field = (label, input) => el('label', {}, el('span', {textContent: label}), input);
+  const num = (key, min, max) => {
+    const i = el('input', {type: 'number', min, max, value: S[key], style: 'width:14vh'});
+    i.onchange = () => { S[key] = Math.min(max, Math.max(min, Math.round(+i.value) || min)); i.value = S[key]; save(); };
+    return i;
+  };
+  const count = el('select', {}, ...[2, 3].map(n => el('option', {value: n, textContent: n + '팀'})));
+  count.value = S.count;
+  count.onchange = () => { S.count = +count.value; save(); scoreboard(); settings(); };
+  const names = teamKeys().map((k, i) => {
+    const input = el('input', {value: S.names[i], maxLength: 8});
+    input.onchange = () => { S.names[i] = input.value.trim() || k + '팀'; input.value = S.names[i]; save(); scoreboard(); };
+    return field(`팀 ${i + 1} 이름`, input);
+  });
+  show(el('h2', {textContent: '설정'}), field('팀 수', count), ...names,
+    field('제한시간(초)', num('seconds', 10, 600)), field('팀당 통과 횟수', num('passes', 0, 20)), btn('← 목차', home));
+}
+
+// 이구동성: 둘 중 하나를 골라 하나 둘 셋에 팀 전원이 같은 답 외치기. 시간 제한 없음, 점수는 사회자가 점수판에서
+function togetherGame(i = 0) {
+  i = (i + IGUDONG.length) % IGUDONG.length;
+  const call = el('div', {className: 'big', style: 'font-size:12vh;min-height:16vh'});
+  const shout = () => {
+    const words = ['하나', '둘', '셋!'];
+    const step = k => { call.textContent = words[k]; if (k < 2) countdown = setTimeout(() => step(k + 1), 600); };
+    clearTimeout(countdown); step(0);
+  };
+  show(el('h2', {textContent: `이구동성 ${i + 1}/${IGUDONG.length}`}),
+    el('div', {className: 'big', textContent: IGUDONG[i].join('  vs  '), style: 'font-size:11vh;text-align:center'}), call,
+    el('div', {className: 'row'}, btn('← 목차', home), btn('이전', () => togetherGame(i - 1)),
+      btn('하나 둘 셋 (H)', shout), btn('다음 (→)', () => togetherGame(i + 1))));
+  keys = {h: shout, ArrowRight: () => togetherGame(i + 1), ArrowLeft: () => togetherGame(i - 1)};
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || !keys) return;
+  // 한글 입력 상태에서도 되도록 글자 대신 키 위치(e.code)를 본다
+  const f = keys[e.code.startsWith('Key') ? e.code[3].toLowerCase() : e.key];
+  if (f) f();
+});
+scoreboard();
+home();
+extraPhotos().then(extra => photos = PHOTOS.concat(extra));
+</script>
+</body>
+</html>
